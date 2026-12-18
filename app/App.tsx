@@ -152,7 +152,7 @@ function DriverScreen({ onSwitchRole }: { onSwitchRole: () => void }) {
         value && value.startsWith("Can't reach the server") ? null : value,
       );
     } catch {
-      setHint("Can't reach the server. Check the server address and the Wi-Fi network.");
+      setHint("Can't reach the server. Check your internet connection and try again.");
     }
   }, []);
 
@@ -485,7 +485,7 @@ function RoleChooser({ onChoose }: { onChoose: (role: Role) => void }) {
             <Text style={styles.roleText}>Share your speed and location during a trip.</Text>
           </Pressable>
           <Text style={styles.footerText}>
-            The phone and the server must use the same Wi-Fi. Start the server on a computer first.
+            A parent needs a subscription to see the live map. Both phones need internet.
           </Text>
         </ScrollView>
       </SafeAreaView>
