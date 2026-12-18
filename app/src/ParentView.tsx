@@ -745,7 +745,7 @@ export default function ParentView({ onSwitchRole }: Props) {
 
             {stage === 'paywall' ? (
               <ScrollView contentContainerStyle={styles.paywallContent}>
-                <Text style={styles.eyebrow}>SPEED MONITOR FOR PARENTS</Text>
+                <Text style={styles.eyebrow}>HELIWATCH FOR PARENTS</Text>
                 <Text style={styles.paywallTitle}>Watch your kid's trip live</Text>
 
                 <View style={styles.priceRow}>
@@ -864,7 +864,7 @@ export default function ParentView({ onSwitchRole }: Props) {
                   <Text style={styles.smallText}>
                     {alertsEnabled
                       ? 'This phone gets a notification when your kid goes over the speed limit.'
-                      : 'Turn on notifications for Speed Monitor in your phone settings to get speed alerts.'}
+                      : 'Turn on notifications for HeliWatch in your phone settings to get speed alerts.'}
                   </Text>
                 </View>
 

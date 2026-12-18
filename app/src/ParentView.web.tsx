@@ -80,7 +80,7 @@ export default function ParentView({ onSwitchRole }: Props) {
               onSubmitEditing={openDashboard}
             />
             <Text style={styles.smallText}>
-              Subscribe for $4.99 a month in the Speed Monitor app on your phone. This browser
+              Subscribe for $4.99 a month in the HeliWatch app on your phone. This browser
               version uses the same parent account.
             </Text>
           </View>

@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "Speed Monitor",
+    "name": "HeliWatch",
     "slug": "speed-monitor",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -17,7 +17,7 @@
         "NSAppTransportSecurity": {
           "NSAllowsArbitraryLoads": true
         },
-        "NSLocalNetworkUsageDescription": "Speed Monitor connects to your family's Speed Monitor server on your home Wi-Fi."
+        "NSLocalNetworkUsageDescription": "HeliWatch connects to your family's HeliWatch server on your home Wi-Fi."
       }
     },
     "android": {
@@ -38,8 +38,8 @@
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "Speed Monitor uses your location to measure your speed and share it with your parent during a trip.",
-          "locationAlwaysAndWhenInUsePermission": "Speed Monitor shares your speed and location with your parent during a trip, also when the app is in the background.",
+          "locationWhenInUsePermission": "HeliWatch uses your location to measure your speed and share it with your parent during a trip.",
+          "locationAlwaysAndWhenInUsePermission": "HeliWatch shares your speed and location with your parent during a trip, also when the app is in the background.",
           "isIosBackgroundLocationEnabled": true,
           "isAndroidBackgroundLocationEnabled": true,
           "isAndroidForegroundServiceEnabled": true

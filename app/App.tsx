@@ -250,7 +250,7 @@ function DriverScreen({ onSwitchRole }: { onSwitchRole: () => void }) {
             pausesUpdatesAutomatically: false,
             activityType: Location.ActivityType.AutomotiveNavigation,
             foregroundService: {
-              notificationTitle: 'Speed Monitor is on',
+              notificationTitle: 'HeliWatch is on',
               notificationBody: 'Your speed is shared with your parent.',
               notificationColor: '#0284c7',
             },
@@ -327,7 +327,7 @@ function DriverScreen({ onSwitchRole }: { onSwitchRole: () => void }) {
         >
           <View style={styles.header}>
             <View style={styles.headerRow}>
-              <Text style={styles.title}>Speed Monitor</Text>
+              <Text style={styles.title}>HeliWatch</Text>
               {!tracking ? (
                 <Pressable
                   onPress={onSwitchRole}
@@ -469,7 +469,7 @@ function RoleChooser({ onChoose }: { onChoose: (role: Role) => void }) {
       <SafeAreaView style={styles.root} edges={['top', 'bottom', 'left', 'right']}>
         <StatusBar style="light" />
         <ScrollView contentContainerStyle={styles.chooserContent}>
-          <Text style={styles.title}>Speed Monitor</Text>
+          <Text style={styles.title}>HeliWatch</Text>
           <Text style={styles.chooserSubtitle}>Choose how to use this phone.</Text>
           <Pressable
             onPress={() => onChoose('parent')}

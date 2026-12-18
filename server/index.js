@@ -1076,7 +1076,7 @@ function seedDemo() {
 seedDemo();
 
 server.listen(PORT, '0.0.0.0', () => {
-  console.log(`Speed Monitor server is running at http://localhost:${PORT}`);
+  console.log(`HeliWatch server is running at http://localhost:${PORT}`);
   console.log(`Parent dashboard: http://localhost:${PORT}/  (login required)`);
   console.log(
     TURNSTILE_SECRET_KEY
