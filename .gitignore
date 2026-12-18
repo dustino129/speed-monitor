@@ -1,0 +1,23 @@
+# Dependencies
+node_modules/
+
+# Expo / build output
+.expo/
+dist/
+web-build/
+*.tsbuildinfo
+
+# Local data, databases and secrets
+data/
+*.db
+*.db-shm
+*.db-wal
+.env
+.env.*
+!.env.example
+
+# OS / editor
+.DS_Store
+
+# Local screenshots
+/*.png

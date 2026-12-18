@@ -1,0 +1,25 @@
+services:
+  - type: web
+    name: speed-monitor
+    runtime: node
+    plan: starter
+    region: oregon
+    rootDir: server
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: 24.22.1
+      - key: DATABASE_PATH
+        value: /var/data/speed-monitor.db
+      - key: REVENUECAT_WEBHOOK_SECRET
+        sync: false
+      - key: TURNSTILE_SITE_KEY
+        sync: false
+      - key: TURNSTILE_SECRET_KEY
+        sync: false
+    disk:
+      name: speed-monitor-data
+      mountPath: /var/data
+      sizeGB: 1

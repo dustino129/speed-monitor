@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Speed Monitor - Parent view</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span class="pulse"></span>
+      <strong>Speed Monitor</strong>
+      <small>Parent view</small>
+    </div>
+    <div class="header-tools">
+      <span class="family-chip">Family code <strong id="family-code">...</strong></span>
+      <form id="limit-form" class="limit">
+        <label for="limit-input">Speed limit</label>
+        <input id="limit-input" type="number" min="10" max="200" step="5" value="60">
+        <span class="unit">km/h</span>
+        <button type="submit">Apply</button>
+      </form>
+      <span id="conn" class="pill">Connecting...</span>
+      <button id="logout" class="logout-btn" type="button">Log out</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="map-wrap">
+      <div id="map"></div>
+      <div id="empty" class="empty">Waiting for a driver to start a trip...</div>
+      <button id="fit-all" class="map-btn hidden" type="button">Show everyone</button>
+    </section>
+
+    <aside>
+      <section>
+        <h2>Drivers</h2>
+        <div id="drivers"></div>
+      </section>
+      <section>
+        <h2>Alerts</h2>
+        <ul id="alerts"></ul>
+      </section>
+    </aside>
+  </main>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

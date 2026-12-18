@@ -1,0 +1,17 @@
+{
+  "name": "speed-monitor-server",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node index.js",
+    "simulate": "node simulate.js"
+  },
+  "dependencies": {
+    "express": "^5.3.0",
+    "ws": "^8.23.3"
+  }
+}
