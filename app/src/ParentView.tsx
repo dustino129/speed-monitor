@@ -43,6 +43,7 @@ import {
   restorePurchases,
   type MonthlyOffer,
 } from './subscription';
+import { disableSpeedAlerts, enableSpeedAlerts } from './notifications';
 
 type Props = { onSwitchRole: () => void };
 type Stage = 'loading' | 'offline' | 'login' | 'paywall' | 'dashboard' | 'account';
@@ -97,6 +98,7 @@ export default function ParentView({ onSwitchRole }: Props) {
   const [dashboardLoading, setDashboardLoading] = useState(false);
   const [dashboardFailed, setDashboardFailed] = useState(false);
   const [dashboardReloadKey, setDashboardReloadKey] = useState(0);
+  const [alertsEnabled, setAlertsEnabled] = useState(false);
 
   const authServerUrl = normalizeServerUrl(fixedServer || serverInput);
 
@@ -122,6 +124,8 @@ export default function ParentView({ onSwitchRole }: Props) {
   }, [stage, authServerUrl]);
 
   const clearSession = useCallback(async () => {
+    // Remove this phone from speed alerts before the login is gone.
+    if (serverUrl && token) await disableSpeedAlerts(serverUrl, token);
     await AsyncStorage.removeItem(PARENT_TOKEN_KEY).catch(() => {});
     setToken('');
     setMe(null);
@@ -138,8 +142,9 @@ export default function ParentView({ onSwitchRole }: Props) {
     setDeleteBusy(false);
     setDashboardLoading(false);
     setDashboardFailed(false);
+    setAlertsEnabled(false);
     setStage('login');
-  }, []);
+  }, [serverUrl, token]);
 
   // On open: restore the saved parent login and check the subscription.
   useEffect(() => {
@@ -180,6 +185,18 @@ export default function ParentView({ onSwitchRole }: Props) {
     setStage('loading');
     setLoadAttempt((value) => value + 1);
   }, []);
+
+  // Ask for notification permission and save this phone for speed alerts.
+  useEffect(() => {
+    if (!serverUrl || !token || !me?.subscription.active) return;
+    let cancelled = false;
+    enableSpeedAlerts(serverUrl, token).then((ok) => {
+      if (!cancelled) setAlertsEnabled(ok);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [serverUrl, token, me?.subscription.active, me?.user.id]);
 
   // Ask the server for a one-time code so the map WebView can log in.
   const prepareDashboard = useCallback(async () => {
@@ -233,10 +250,11 @@ export default function ParentView({ onSwitchRole }: Props) {
   }, [clearSession, prepareDashboard, serverUrl, token]);
 
   const handleLogout = useCallback(async () => {
-    if (token && serverUrl) {
-      logOut(serverUrl, token).catch(() => {});
-    }
+    const oldToken = token;
     await clearSession();
+    if (oldToken && serverUrl) {
+      logOut(serverUrl, oldToken).catch(() => {});
+    }
   }, [clearSession, serverUrl, token]);
 
   const handleSwitchRole = useCallback(async () => {
@@ -839,6 +857,14 @@ export default function ParentView({ onSwitchRole }: Props) {
                   </Text>
                   <Text style={styles.smallText}>
                     Manage or cancel your plan in your {STORE_NAME} subscription settings.
+                  </Text>
+
+                  <Text style={[styles.label, styles.labelSpaced]}>Speed alerts</Text>
+                  <Text style={styles.accountValue}>{alertsEnabled ? 'On' : 'Off'}</Text>
+                  <Text style={styles.smallText}>
+                    {alertsEnabled
+                      ? 'This phone gets a notification when your kid goes over the speed limit.'
+                      : 'Turn on notifications for Speed Monitor in your phone settings to get speed alerts.'}
                   </Text>
                 </View>
 

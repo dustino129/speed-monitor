@@ -2,13 +2,20 @@
 (function () {
   'use strict';
 
-  const DEFAULT_LIMIT = 60;
+  const KMH_PER_MPH = 1.609344;
+  const DEFAULT_LIMIT_MPH = 35;
+  const MIN_LIMIT_MPH = 5;
+  const MAX_LIMIT_MPH = 125;
   const state = {
     drivers: new Map(),
     alerts: [],
-    speedLimitKmh: DEFAULT_LIMIT,
+    speedLimitMph: DEFAULT_LIMIT_MPH,
     fitted: false,
   };
+
+  function mph(kmh) {
+    return Math.round((Number(kmh) || 0) / KMH_PER_MPH);
+  }
 
   const els = {
     conn: document.getElementById('conn'),
@@ -61,14 +68,14 @@
     if (driver.overLimit) classes.push('over');
     if (!driver.online) classes.push('offline');
     const name = escapeHtml(driver.name).slice(0, 14);
-    const speed = Math.round(driver.speedKmh);
+    const speed = mph(driver.speedKmh);
     return L.divIcon({
       className: 'car-wrap',
       iconSize: [76, 46],
       iconAnchor: [38, 23],
       html:
         '<div class="' + classes.join(' ') + '">' +
-        '<strong>' + speed + '</strong><span>km/h</span><em>' + name + '</em>' +
+        '<strong>' + speed + '</strong><span>mph</span><em>' + name + '</em>' +
         '</div>',
     });
   }
@@ -80,7 +87,7 @@
     return (
       '<div class="popup-name">' + escapeHtml(driver.name) + '</div>' +
       '<div class="popup-speed' + (over ? ' over' : '') + '">' +
-        Math.round(driver.speedKmh) + ' km/h \u00b7 ' + status.label +
+        mph(driver.speedKmh) + ' mph \u00b7 ' + status.label +
       '</div>' +
       '<div class="popup-meta">Seen ' + timeAgo(driver.lastSeenAt) + acc + '</div>' +
       '<div class="popup-coords">' + driver.lat.toFixed(5) + ', ' + driver.lng.toFixed(5) + '</div>'
@@ -106,7 +113,7 @@
     entry.marker.setIcon(carIcon(driver));
     entry.marker.setPopupContent(popupHtml(driver));
     entry.marker.bindTooltip(
-      escapeHtml(driver.name) + ' \u00b7 ' + Math.round(driver.speedKmh) + ' km/h',
+      escapeHtml(driver.name) + ' \u00b7 ' + mph(driver.speedKmh) + ' mph',
       { direction: 'top', offset: [0, -18] },
     );
 
@@ -195,7 +202,7 @@
     els.drivers.innerHTML = list
       .map(function (driver) {
         const status = driverStatus(driver);
-        const speed = Math.round(driver.speedKmh);
+        const speed = mph(driver.speedKmh);
         const locateLabel = driver.online ? 'Show on map' : 'Show last location';
         return (
           '<div class="card' + (driver.overLimit ? ' over' : '') + '">' +
@@ -203,10 +210,10 @@
               '<span class="card-name">' + escapeHtml(driver.name) + '</span>' +
               '<span class="badge ' + status.cls + '">' + status.label + '</span>' +
             '</div>' +
-            '<div class="card-speed"><strong>' + speed + '</strong><span>km/h</span></div>' +
+            '<div class="card-speed"><strong>' + speed + '</strong><span>mph</span></div>' +
             '<div class="card-meta">' +
-              '<span>Limit ' + state.speedLimitKmh + ' km/h</span>' +
-              '<span>Top ' + Math.round(driver.maxSpeedKmh) + ' km/h</span>' +
+              '<span>Limit ' + state.speedLimitMph + ' mph</span>' +
+              '<span>Top ' + mph(driver.maxSpeedKmh) + ' mph</span>' +
               '<span>Seen ' + timeAgo(driver.lastSeenAt) + '</span>' +
               (driver.accuracy != null ? '<span>\u00b1' + Math.round(driver.accuracy) + ' m</span>' : '') +
             '</div>' +
@@ -240,7 +247,7 @@
 
   function renderLimit() {
     if (document.activeElement !== els.limitInput) {
-      els.limitInput.value = String(state.speedLimitKmh);
+      els.limitInput.value = String(state.speedLimitMph);
     }
   }
 
@@ -301,7 +308,7 @@
 
   function handleMessage(msg) {
     if (msg.type === 'snapshot') {
-      state.speedLimitKmh = msg.speedLimitKmh;
+      state.speedLimitMph = msg.speedLimitMph != null ? msg.speedLimitMph : mph(msg.speedLimitKmh);
       state.alerts = Array.isArray(msg.alerts) ? msg.alerts : [];
       if (msg.familyCode && els.familyCode) {
         els.familyCode.textContent = msg.familyCode;
@@ -335,14 +342,14 @@
     }
 
     if (msg.type === 'limit') {
-      state.speedLimitKmh = msg.speedLimitKmh;
+      state.speedLimitMph = msg.speedLimitMph != null ? msg.speedLimitMph : mph(msg.speedLimitKmh);
       renderLimit();
       renderDrivers();
       return;
     }
 
     if (msg.type === 'error') {
-      els.limitInput.value = String(state.speedLimitKmh);
+      els.limitInput.value = String(state.speedLimitMph);
       els.limitInput.setCustomValidity(msg.message);
       els.limitInput.reportValidity();
     }
@@ -352,13 +359,15 @@
     event.preventDefault();
     els.limitInput.setCustomValidity('');
     const limit = Number(els.limitInput.value);
-    if (!Number.isFinite(limit) || limit < 10 || limit > 200) {
-      els.limitInput.setCustomValidity('Use a value between 10 and 200 km/h.');
+    if (!Number.isFinite(limit) || limit < MIN_LIMIT_MPH || limit > MAX_LIMIT_MPH) {
+      els.limitInput.setCustomValidity(
+        'Use a value between ' + MIN_LIMIT_MPH + ' and ' + MAX_LIMIT_MPH + ' mph.',
+      );
       els.limitInput.reportValidity();
       return;
     }
     if (socket && socket.readyState === WebSocket.OPEN) {
-      socket.send(JSON.stringify({ type: 'setLimit', speedLimitKmh: limit }));
+      socket.send(JSON.stringify({ type: 'setLimit', speedLimitMph: Math.round(limit) }));
     } else {
       els.limitInput.setCustomValidity('Not connected to the server yet.');
       els.limitInput.reportValidity();

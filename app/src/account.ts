@@ -10,6 +10,7 @@ export type AccountFamily = {
   id: string;
   inviteCode: string;
   speedLimitKmh: number;
+  speedLimitMph?: number;
 };
 
 export type AccountInfo = {
@@ -112,6 +113,32 @@ export function logOut(serverUrl: string, token: string): Promise<{ ok: true }> 
 /** Permanently deletes the parent account and all family data on the server. */
 export function deleteAccount(serverUrl: string, token: string): Promise<{ ok: true }> {
   return request<{ ok: true }>(serverUrl, '/api/account/delete', { method: 'POST', token });
+}
+
+/** Saves the push address of this phone so the server can send speed alerts. */
+export function registerPushToken(
+  serverUrl: string,
+  token: string,
+  pushToken: string,
+  platform: string,
+): Promise<{ ok: true }> {
+  return request<{ ok: true }>(serverUrl, '/api/push/register', {
+    method: 'POST',
+    token,
+    body: { token: pushToken, platform },
+  });
+}
+
+export function unregisterPushToken(
+  serverUrl: string,
+  token: string,
+  pushToken: string,
+): Promise<{ ok: true }> {
+  return request<{ ok: true }>(serverUrl, '/api/push/unregister', {
+    method: 'POST',
+    token,
+    body: { token: pushToken },
+  });
 }
 
 /** One-time code so the in-app map view can log in without a password prompt. */

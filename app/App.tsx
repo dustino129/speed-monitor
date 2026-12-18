@@ -19,6 +19,7 @@ import { endTripOnServer, joinFamily, sendLocation } from './src/api';
 import { BACKGROUND_LOCATION_TASK } from './src/backgroundTask';
 import ParentView from './src/ParentView';
 import { buildPayload, speedKmhFrom } from './src/payload';
+import { kmhToMph } from './src/units';
 import {
   DRIVER_TOKEN_KEY,
   fixedServerUrl,
@@ -351,16 +352,16 @@ function DriverScreen({ onSwitchRole }: { onSwitchRole: () => void }) {
           <View style={[styles.speedCard, speeding && styles.speedCardOver]}>
             <View style={styles.speedRow}>
               <Text style={[styles.speedValue, speeding && styles.speedValueOver]}>
-                {Math.round(speedKmh)}
+                {kmhToMph(speedKmh)}
               </Text>
-              <Text style={styles.speedUnit}>km/h</Text>
+              <Text style={styles.speedUnit}>mph</Text>
             </View>
             {tracking && limitInfo ? (
               <View style={[styles.limitBadge, speeding ? styles.badgeOver : styles.badgeOk]}>
                 <Text style={[styles.badgeText, speeding && styles.badgeTextOver]}>
                   {speeding
-                    ? `Over the limit (${limitInfo.speedLimitKmh} km/h)`
-                    : `Speed limit ${limitInfo.speedLimitKmh} km/h`}
+                    ? `Over the limit (${kmhToMph(limitInfo.speedLimitKmh)} mph)`
+                    : `Speed limit ${kmhToMph(limitInfo.speedLimitKmh)} mph`}
                 </Text>
               </View>
             ) : null}

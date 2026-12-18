@@ -30,7 +30,7 @@ db.exec(`
     id TEXT PRIMARY KEY,
     owner_user_id TEXT NOT NULL REFERENCES users(id),
     invite_code TEXT NOT NULL UNIQUE,
-    speed_limit_kmh INTEGER NOT NULL DEFAULT 60,
+    speed_limit_kmh INTEGER NOT NULL DEFAULT 56,
     created_at INTEGER NOT NULL
   );
 
@@ -78,11 +78,33 @@ db.exec(`
     received_at INTEGER NOT NULL,
     payload TEXT NOT NULL
   );
+
+  CREATE TABLE IF NOT EXISTS push_tokens (
+    token TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id),
+    platform TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_push_tokens_user ON push_tokens(user_id);
 `);
 
-export const DEFAULT_SPEED_LIMIT = 60;
-export const SPEED_LIMIT_MIN = 10;
-export const SPEED_LIMIT_MAX = 200;
+// Speeds are stored in km/h. The parent sets and sees the limit in miles per hour.
+export const KMH_PER_MPH = 1.609344;
+export const SPEED_LIMIT_MIN_MPH = 5;
+export const SPEED_LIMIT_MAX_MPH = 125;
+export const DEFAULT_SPEED_LIMIT_MPH = 35;
+
+export const DEFAULT_SPEED_LIMIT = Math.round(DEFAULT_SPEED_LIMIT_MPH * KMH_PER_MPH);
+export const SPEED_LIMIT_MIN = Math.round(SPEED_LIMIT_MIN_MPH * KMH_PER_MPH);
+export const SPEED_LIMIT_MAX = Math.round(SPEED_LIMIT_MAX_MPH * KMH_PER_MPH);
+
+export function kmhToMph(kmh) {
+  return Math.round(Number(kmh) / KMH_PER_MPH);
+}
+
+export function mphToKmh(mph) {
+  return Math.round(Number(mph) * KMH_PER_MPH);
+}
 
 export function randomId(prefix) {
   return `${prefix}_${crypto.randomBytes(9).toString('hex')}`;

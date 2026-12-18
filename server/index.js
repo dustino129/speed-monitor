@@ -8,12 +8,15 @@ import { WebSocketServer, WebSocket } from 'ws';
 import {
   db,
   DEFAULT_SPEED_LIMIT,
-  SPEED_LIMIT_MAX,
-  SPEED_LIMIT_MIN,
+  KMH_PER_MPH,
+  SPEED_LIMIT_MAX_MPH,
+  SPEED_LIMIT_MIN_MPH,
   generateInviteCode,
   hashPassword,
   hashToken,
   isSubscribed,
+  kmhToMph,
+  mphToKmh,
   normalizeCode,
   randomId,
   randomToken,
@@ -35,6 +38,8 @@ const SUPPORT_EMAIL = (process.env.SUPPORT_EMAIL || 'support@example.com').repla
 const TURNSTILE_SECRET_KEY = process.env.TURNSTILE_SECRET_KEY || '';
 const TURNSTILE_SITE_KEY = process.env.TURNSTILE_SITE_KEY || '';
 const TURNSTILE_VERIFY_URL = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
+const EXPO_PUSH_URL = process.env.EXPO_PUSH_URL || 'https://exp.host/--/api/v2/push/send';
+const PUSH_CHANNEL_ID = 'speed-alerts';
 
 if (Boolean(TURNSTILE_SECRET_KEY) !== Boolean(TURNSTILE_SITE_KEY)) {
   console.warn('CAPTCHA setup is incomplete: set both TURNSTILE_SITE_KEY and TURNSTILE_SECRET_KEY.');
@@ -96,6 +101,56 @@ function broadcastToFamily(familyId, message) {
   const text = JSON.stringify(message);
   for (const [ws, meta] of parents) {
     if (meta.familyId === familyId && ws.readyState === WebSocket.OPEN) ws.send(text);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Push notifications: the parent's phone gets an alert when a kid speeds.
+// ---------------------------------------------------------------------------
+function validPushToken(value) {
+  return (
+    typeof value === 'string' &&
+    value.length <= 200 &&
+    /^(Expo|Exponent)PushToken\[[A-Za-z0-9_-]+\]$/.test(value)
+  );
+}
+
+async function sendSpeedingPush(familyId, driverId, driverName, speedKmh, limitKmh) {
+  const family = db.prepare('SELECT * FROM families WHERE id = ?').get(familyId);
+  if (!family) return;
+  const owner = db.prepare('SELECT * FROM users WHERE id = ?').get(family.owner_user_id);
+  if (!owner || !isSubscribed(owner)) return;
+  const tokens = db
+    .prepare('SELECT token FROM push_tokens WHERE user_id = ?')
+    .all(owner.id)
+    .map((row) => row.token);
+  if (tokens.length === 0) return;
+  const messages = tokens.map((token) => ({
+    to: token,
+    title: `${driverName} is speeding`,
+    body: `Going ${Math.round(speedKmh / KMH_PER_MPH)} mph. The limit is ${kmhToMph(limitKmh)} mph.`,
+    sound: 'default',
+    priority: 'high',
+    channelId: PUSH_CHANNEL_ID,
+    data: { type: 'speeding', driverId: driverId ?? null },
+  }));
+  try {
+    const response = await fetch(EXPO_PUSH_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify(messages),
+      signal: AbortSignal.timeout(8000),
+    });
+    const result = await response.json().catch(() => null);
+    const tickets = Array.isArray(result?.data) ? result.data : [];
+    tickets.forEach((ticket, index) => {
+      if (ticket?.details?.error === 'DeviceNotRegistered') {
+        db.prepare('DELETE FROM push_tokens WHERE token = ?').run(tokens[index]);
+      }
+    });
+  } catch (err) {
+    // The alert still shows on the live map. The next alert tries again.
+    console.warn('Speed alert push failed:', err?.message || err);
   }
 }
 
@@ -305,6 +360,7 @@ function accountPayload(session) {
       id: session.family.id,
       inviteCode: session.family.invite_code,
       speedLimitKmh: session.family.speed_limit_kmh,
+      speedLimitMph: kmhToMph(session.family.speed_limit_kmh),
     },
     subscription: {
       active: isSubscribed(session.user),
@@ -350,6 +406,7 @@ function snapshotFor(family) {
   return {
     type: 'snapshot',
     speedLimitKmh: family.speed_limit_kmh,
+    speedLimitMph: kmhToMph(family.speed_limit_kmh),
     familyCode: family.invite_code,
     now: Date.now(),
     drivers,
@@ -389,7 +446,10 @@ function joinDriver(body) {
        VALUES (?, ?, ?, ?, ?, ?)`,
     ).run(driverId, family.id, name, hashToken(token), now, now);
   }
-  return { status: 200, body: { ok: true, token, speedLimitKmh: family.speed_limit_kmh } };
+  return {
+    status: 200,
+    body: { ok: true, token, speedLimitKmh: family.speed_limit_kmh, speedLimitMph: kmhToMph(family.speed_limit_kmh) },
+  };
 }
 
 function driverFromRequest(req, driverId) {
@@ -465,9 +525,10 @@ function updateLocation(req, body) {
         family.id,
         'speeding',
         'danger',
-        `${shownName} is going ${Math.round(speed)} km/h (limit ${limit} km/h).`,
+        `${shownName} is going ${Math.round(speed / KMH_PER_MPH)} mph (limit ${kmhToMph(limit)} mph).`,
         driver.id,
       );
+      sendSpeedingPush(family.id, driver.id, shownName, speed, limit);
     }
   } else if (speed <= limit - HYSTERESIS_KMH) {
     alerting = false;
@@ -498,7 +559,10 @@ function updateLocation(req, body) {
   const updated = db.prepare('SELECT * FROM drivers WHERE id = ?').get(driver.id);
   const publicState = publicDriver(updated, limit);
   broadcastToFamily(family.id, { type: 'driver', driver: publicState });
-  return { status: 200, body: { ok: true, speedLimitKmh: limit, overLimit: publicState.overLimit } };
+  return {
+    status: 200,
+    body: { ok: true, speedLimitKmh: limit, speedLimitMph: kmhToMph(limit), overLimit: publicState.overLimit },
+  };
 }
 
 function endTrip(req, body) {
@@ -516,16 +580,17 @@ function endTrip(req, body) {
   return { status: 200, body: { ok: true } };
 }
 
-function setSpeedLimit(familyId, value) {
-  const limit = Number(value);
-  if (!Number.isFinite(limit) || limit < SPEED_LIMIT_MIN || limit > SPEED_LIMIT_MAX) {
-    return { error: `Speed limit must be between ${SPEED_LIMIT_MIN} and ${SPEED_LIMIT_MAX} km/h.` };
+function setSpeedLimitMph(familyId, value) {
+  const limitMph = Number(value);
+  if (!Number.isFinite(limitMph) || limitMph < SPEED_LIMIT_MIN_MPH || limitMph > SPEED_LIMIT_MAX_MPH) {
+    return { error: `Speed limit must be between ${SPEED_LIMIT_MIN_MPH} and ${SPEED_LIMIT_MAX_MPH} mph.` };
   }
-  const rounded = Math.round(limit);
-  db.prepare('UPDATE families SET speed_limit_kmh = ? WHERE id = ?').run(rounded, familyId);
+  const wholeMph = Math.round(limitMph);
+  const kmh = mphToKmh(wholeMph);
+  db.prepare('UPDATE families SET speed_limit_kmh = ? WHERE id = ?').run(kmh, familyId);
   db.prepare('UPDATE drivers SET alerting = 0 WHERE family_id = ?').run(familyId);
-  broadcastToFamily(familyId, { type: 'limit', speedLimitKmh: rounded });
-  return { ok: true, speedLimitKmh: rounded };
+  broadcastToFamily(familyId, { type: 'limit', speedLimitKmh: kmh, speedLimitMph: wholeMph });
+  return { ok: true, speedLimitKmh: kmh, speedLimitMph: wholeMph };
 }
 
 // ---------------------------------------------------------------------------
@@ -604,6 +669,7 @@ function deleteAccountData(userId) {
   db.exec('BEGIN');
   try {
     if (family) db.prepare('DELETE FROM drivers WHERE family_id = ?').run(family.id);
+    db.prepare('DELETE FROM push_tokens WHERE user_id = ?').run(userId);
     db.prepare('DELETE FROM web_codes WHERE user_id = ?').run(userId);
     db.prepare('DELETE FROM sessions WHERE user_id = ?').run(userId);
     db.prepare('DELETE FROM revenuecat_events WHERE app_user_id = ?').run(userId);
@@ -761,6 +827,29 @@ app.post('/api/account/delete', (req, res) => {
   res.json({ ok: true });
 });
 
+app.post('/api/push/register', (req, res) => {
+  const parent = parentFromRequest(req);
+  if (!parent) return res.status(401).json({ error: 'Please log in again.' });
+  const token = typeof req.body?.token === 'string' ? req.body.token.trim() : '';
+  if (!validPushToken(token)) return res.status(400).json({ error: 'Push token is not valid.' });
+  const platform = req.body?.platform === 'ios' || req.body?.platform === 'android' ? req.body.platform : '';
+  db.prepare(
+    `INSERT INTO push_tokens (token, user_id, platform, created_at) VALUES (?, ?, ?, ?)
+     ON CONFLICT(token) DO UPDATE SET user_id = excluded.user_id, platform = excluded.platform, created_at = excluded.created_at`,
+  ).run(token, parent.user.id, platform, Date.now());
+  res.json({ ok: true });
+});
+
+app.post('/api/push/unregister', (req, res) => {
+  const parent = parentFromRequest(req);
+  if (!parent) return res.status(401).json({ error: 'Please log in again.' });
+  const token = typeof req.body?.token === 'string' ? req.body.token.trim() : '';
+  if (token) {
+    db.prepare('DELETE FROM push_tokens WHERE token = ? AND user_id = ?').run(token, parent.user.id);
+  }
+  res.json({ ok: true });
+});
+
 // ---- Driver API (used by the kid's phone) ----
 app.post('/api/drivers/join', joinLimiter, (req, res) => {
   const result = joinDriver(req.body ?? {});
@@ -915,7 +1004,14 @@ wss.on('connection', (ws, req) => {
         ws.close(4402, 'subscription required');
         return;
       }
-      const result = setSpeedLimit(meta.familyId, msg.speedLimitKmh);
+      // The dashboard sends the limit in mph. Old pages may still send km/h.
+      const requestedMph =
+        msg.speedLimitMph != null
+          ? msg.speedLimitMph
+          : msg.speedLimitKmh != null
+            ? kmhToMph(msg.speedLimitKmh)
+            : NaN;
+      const result = setSpeedLimitMph(meta.familyId, requestedMph);
       if (result.error) ws.send(JSON.stringify({ type: 'error', message: result.error }));
     }
   });

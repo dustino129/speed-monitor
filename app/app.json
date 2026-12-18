@@ -52,6 +52,13 @@
             "usesCleartextTraffic": true
           }
         }
+      ],
+      [
+        "expo-notifications",
+        {
+          "color": "#ef4444",
+          "defaultChannel": "speed-alerts"
+        }
       ]
     ]
   }
