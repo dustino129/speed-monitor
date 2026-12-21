@@ -1,7 +1,8 @@
 {
   "expo": {
     "name": "HeliWatch",
-    "slug": "speed-monitor",
+    "slug": "heliwatch-1",
+    "owner": "heliwatch.org",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
@@ -60,6 +61,11 @@
           "defaultChannel": "speed-alerts"
         }
       ]
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "b728ecfe-b1e5-4592-bcb1-976d3e3eba9c"
+      }
+    }
   }
 }
