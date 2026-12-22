@@ -11,6 +11,8 @@ import {
   KMH_PER_MPH,
   SPEED_LIMIT_MAX_MPH,
   SPEED_LIMIT_MIN_MPH,
+  SPEED_TOLERANCE_MAX_MPH,
+  SPEED_TOLERANCE_MIN_MPH,
   generateInviteCode,
   hashPassword,
   hashToken,
@@ -132,10 +134,17 @@ async function sendSpeedingPush(familyId, driverId, driverName, speedKmh, limitK
     .all(owner.id)
     .map((row) => row.token);
   if (tokens.length === 0) return;
+  const goingMph = Math.round(speedKmh / KMH_PER_MPH);
+  const postedMph = kmhToMph(limitKmh);
+  const overMph = goingMph - postedMph;
+  const body =
+    overMph > 0
+      ? `Going ${goingMph} mph. That is ${overMph} mph over the ${postedMph} mph limit.`
+      : `Going ${goingMph} mph. The limit is ${postedMph} mph.`;
   const messages = tokens.map((token) => ({
     to: token,
     title: `${driverName} is speeding`,
-    body: `Going ${Math.round(speedKmh / KMH_PER_MPH)} mph. The limit is ${kmhToMph(limitKmh)} mph.`,
+    body,
     sound: 'default',
     priority: 'high',
     channelId: PUSH_CHANNEL_ID,
@@ -207,7 +216,8 @@ function findSession(token) {
   const row = db
     .prepare(
       `SELECT u.*, s.expires_at AS session_expires_at,
-              f.id AS fam_id, f.invite_code AS fam_invite_code, f.speed_limit_kmh AS fam_speed_limit_kmh
+              f.id AS fam_id, f.invite_code AS fam_invite_code, f.speed_limit_kmh AS fam_speed_limit_kmh,
+              f.speed_tolerance_mph AS fam_speed_tolerance_mph
        FROM sessions s
        JOIN users u ON u.id = s.user_id
        JOIN families f ON f.owner_user_id = u.id
@@ -233,6 +243,7 @@ function findSession(token) {
       owner_user_id: row.id,
       invite_code: row.fam_invite_code,
       speed_limit_kmh: row.fam_speed_limit_kmh,
+      speed_tolerance_mph: row.fam_speed_tolerance_mph,
     },
   };
 }
@@ -374,8 +385,7 @@ function accountPayload(session) {
     family: {
       id: session.family.id,
       inviteCode: session.family.invite_code,
-      speedLimitKmh: session.family.speed_limit_kmh,
-      speedLimitMph: kmhToMph(session.family.speed_limit_kmh),
+      ...speedSettingsFor(session.family),
     },
     subscription: {
       active: isSubscribed(session.user),
@@ -388,7 +398,21 @@ function accountPayload(session) {
 // ---------------------------------------------------------------------------
 // Drivers and live locations (scoped to one family).
 // ---------------------------------------------------------------------------
-function publicDriver(row, speedLimitKmh) {
+// Speed settings in mph plus the speed where alerts start (limit + allowance).
+function speedSettingsFor(family) {
+  const limitMph = kmhToMph(family.speed_limit_kmh);
+  const toleranceMph = Number(family.speed_tolerance_mph) || 0;
+  const alertMph = limitMph + toleranceMph;
+  return {
+    speedLimitKmh: family.speed_limit_kmh,
+    speedLimitMph: limitMph,
+    toleranceMph,
+    alertLimitKmh: mphToKmh(alertMph),
+    alertLimitMph: alertMph,
+  };
+}
+
+function publicDriver(row, alertLimitKmh) {
   let trail = [];
   try {
     trail = JSON.parse(row.trail_json || '[]');
@@ -405,7 +429,7 @@ function publicDriver(row, speedLimitKmh) {
     accuracy: row.accuracy,
     online: Boolean(row.online),
     ended: Boolean(row.ended),
-    overLimit: Boolean(row.online) && row.speed_kmh > speedLimitKmh,
+    overLimit: Boolean(row.online) && row.speed_kmh > alertLimitKmh,
     maxSpeedKmh: Math.round(row.max_speed_kmh * 10) / 10,
     lastSeenAt: row.last_seen_at,
     tripStartedAt: row.trip_started_at,
@@ -414,14 +438,14 @@ function publicDriver(row, speedLimitKmh) {
 }
 
 function snapshotFor(family) {
+  const settings = speedSettingsFor(family);
   const drivers = db
     .prepare('SELECT * FROM drivers WHERE family_id = ? AND last_seen_at > 0 ORDER BY created_at ASC')
     .all(family.id)
-    .map((row) => publicDriver(row, family.speed_limit_kmh));
+    .map((row) => publicDriver(row, settings.alertLimitKmh));
   return {
     type: 'snapshot',
-    speedLimitKmh: family.speed_limit_kmh,
-    speedLimitMph: kmhToMph(family.speed_limit_kmh),
+    ...settings,
     familyCode: family.invite_code,
     now: Date.now(),
     drivers,
@@ -463,7 +487,7 @@ function joinDriver(body) {
   }
   return {
     status: 200,
-    body: { ok: true, token, speedLimitKmh: family.speed_limit_kmh, speedLimitMph: kmhToMph(family.speed_limit_kmh) },
+    body: { ok: true, token, ...speedSettingsFor(family) },
   };
 }
 
@@ -495,7 +519,9 @@ function updateLocation(req, body) {
 
   const family = db.prepare('SELECT * FROM families WHERE id = ?').get(driver.family_id);
   if (!family) return { status: 401, error: 'Driver is not registered. Start the trip again.' };
-  const limit = family.speed_limit_kmh;
+  const settings = speedSettingsFor(family);
+  const limit = settings.speedLimitKmh;
+  const alertLimit = settings.alertLimitKmh;
 
   const now = Date.now();
   const heading = Number(body.heading);
@@ -532,20 +558,20 @@ function updateLocation(req, body) {
   trail.push({ lat, lng, speedKmh, ts: now });
   if (trail.length > MAX_TRAIL_POINTS) trail.splice(0, trail.length - MAX_TRAIL_POINTS);
 
-  if (speed > limit) {
+  if (speed > alertLimit) {
     if (!alerting && now - lastAlertAt > ALERT_COOLDOWN_MS) {
       alerting = true;
       lastAlertAt = now;
-      addAlert(
-        family.id,
-        'speeding',
-        'danger',
-        `${shownName} is going ${Math.round(speed / KMH_PER_MPH)} mph (limit ${kmhToMph(limit)} mph).`,
-        driver.id,
-      );
+      const goingMph = Math.round(speed / KMH_PER_MPH);
+      const overMph = goingMph - settings.speedLimitMph;
+      const message =
+        overMph > 0
+          ? `${shownName} is going ${goingMph} mph, ${overMph} over the ${settings.speedLimitMph} mph limit.`
+          : `${shownName} is going ${goingMph} mph (limit ${settings.speedLimitMph} mph).`;
+      addAlert(family.id, 'speeding', 'danger', message, driver.id);
       sendSpeedingPush(family.id, driver.id, shownName, speed, limit);
     }
-  } else if (speed <= limit - HYSTERESIS_KMH) {
+  } else if (speed <= alertLimit - HYSTERESIS_KMH) {
     alerting = false;
   }
 
@@ -572,11 +598,11 @@ function updateLocation(req, body) {
   );
 
   const updated = db.prepare('SELECT * FROM drivers WHERE id = ?').get(driver.id);
-  const publicState = publicDriver(updated, limit);
+  const publicState = publicDriver(updated, alertLimit);
   broadcastToFamily(family.id, { type: 'driver', driver: publicState });
   return {
     status: 200,
-    body: { ok: true, speedLimitKmh: limit, speedLimitMph: kmhToMph(limit), overLimit: publicState.overLimit },
+    body: { ok: true, ...settings, overLimit: publicState.overLimit },
   };
 }
 
@@ -590,22 +616,45 @@ function endTrip(req, body) {
     db.prepare('UPDATE drivers SET online = 0, ended = 1, alerting = 0 WHERE id = ?').run(driver.id);
     addAlert(family.id, 'trip-end', 'info', `${driver.name} ended the trip.`, driver.id);
     const updated = db.prepare('SELECT * FROM drivers WHERE id = ?').get(driver.id);
-    broadcastToFamily(family.id, { type: 'driver', driver: publicDriver(updated, family.speed_limit_kmh) });
+    broadcastToFamily(family.id, {
+      type: 'driver',
+      driver: publicDriver(updated, speedSettingsFor(family).alertLimitKmh),
+    });
   }
   return { status: 200, body: { ok: true } };
 }
 
-function setSpeedLimitMph(familyId, value) {
-  const limitMph = Number(value);
+function setSpeedSettings(familyId, limitValue, toleranceValue) {
+  const family = db.prepare('SELECT * FROM families WHERE id = ?').get(familyId);
+  if (!family) return { error: 'Family not found.' };
+  const limitMph = Number(limitValue);
   if (!Number.isFinite(limitMph) || limitMph < SPEED_LIMIT_MIN_MPH || limitMph > SPEED_LIMIT_MAX_MPH) {
     return { error: `Speed limit must be between ${SPEED_LIMIT_MIN_MPH} and ${SPEED_LIMIT_MAX_MPH} mph.` };
   }
+  const toleranceRaw =
+    toleranceValue == null || toleranceValue === '' ? family.speed_tolerance_mph : Number(toleranceValue);
+  if (
+    !Number.isFinite(toleranceRaw) ||
+    toleranceRaw < SPEED_TOLERANCE_MIN_MPH ||
+    toleranceRaw > SPEED_TOLERANCE_MAX_MPH
+  ) {
+    return {
+      error: `Allowance must be between ${SPEED_TOLERANCE_MIN_MPH} and ${SPEED_TOLERANCE_MAX_MPH} mph over the limit.`,
+    };
+  }
   const wholeMph = Math.round(limitMph);
+  const toleranceMph = Math.round(toleranceRaw);
   const kmh = mphToKmh(wholeMph);
-  db.prepare('UPDATE families SET speed_limit_kmh = ? WHERE id = ?').run(kmh, familyId);
+  db.prepare('UPDATE families SET speed_limit_kmh = ?, speed_tolerance_mph = ? WHERE id = ?').run(
+    kmh,
+    toleranceMph,
+    familyId,
+  );
   db.prepare('UPDATE drivers SET alerting = 0 WHERE family_id = ?').run(familyId);
-  broadcastToFamily(familyId, { type: 'limit', speedLimitKmh: kmh, speedLimitMph: wholeMph });
-  return { ok: true, speedLimitKmh: kmh, speedLimitMph: wholeMph };
+  const updated = db.prepare('SELECT * FROM families WHERE id = ?').get(familyId);
+  const settings = speedSettingsFor(updated);
+  broadcastToFamily(familyId, { type: 'limit', ...settings });
+  return { ok: true, ...settings };
 }
 
 // ---------------------------------------------------------------------------
@@ -1202,7 +1251,7 @@ wss.on('connection', (ws, req) => {
           : msg.speedLimitKmh != null
             ? kmhToMph(msg.speedLimitKmh)
             : NaN;
-      const result = setSpeedLimitMph(meta.familyId, requestedMph);
+      const result = setSpeedSettings(meta.familyId, requestedMph, msg.toleranceMph);
       if (result.error) ws.send(JSON.stringify({ type: 'error', message: result.error }));
     }
   });
@@ -1225,7 +1274,7 @@ setInterval(() => {
     const updated = db.prepare('SELECT * FROM drivers WHERE id = ?').get(driver.id);
     broadcastToFamily(family.id, {
       type: 'driver',
-      driver: publicDriver(updated, family.speed_limit_kmh),
+      driver: publicDriver(updated, speedSettingsFor(family).alertLimitKmh),
     });
   }
 }, 2000);

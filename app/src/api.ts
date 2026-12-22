@@ -11,6 +11,10 @@ export type LocationPayload = {
 export type LocationResult = {
   ok: true;
   speedLimitKmh: number;
+  speedLimitMph?: number;
+  toleranceMph?: number;
+  alertLimitKmh?: number;
+  alertLimitMph?: number;
   overLimit: boolean;
 };
 
@@ -20,6 +24,8 @@ export type JoinResult = {
   ok: true;
   token: string;
   speedLimitKmh: number;
+  toleranceMph?: number;
+  alertLimitKmh?: number;
 };
 
 const REQUEST_TIMEOUT_MS = 8000;

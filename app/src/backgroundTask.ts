@@ -33,11 +33,13 @@ if (Platform.OS !== 'web') {
       const speedKmh = await speedKmhFrom(latest);
       const payload = await buildPayload(settings, latest, speedKmh);
       const result = await sendLocation(serverUrl, payload, driverToken);
+      // Alerts and the Speed Coach start above the limit plus the parent's allowance.
+      const alertLimitKmh = result.alertLimitKmh ?? result.speedLimitKmh;
 
-      // The Speed Coach speaks to the kid when the phone stays over the limit.
+      // The Speed Coach speaks to the kid when the phone stays over the allowed speed.
       let coach = { line: '', at: 0 };
       try {
-        coach = await coachOnReading(speedKmh, result.speedLimitKmh);
+        coach = await coachOnReading(speedKmh, alertLimitKmh);
       } catch {
         // The coach must never stop the location upload.
       }
@@ -49,6 +51,8 @@ if (Platform.OS !== 'web') {
           ts: Date.now(),
           speedKmh,
           speedLimitKmh: result.speedLimitKmh,
+          alertLimitKmh,
+          toleranceMph: result.toleranceMph ?? 0,
           overLimit: result.overLimit,
           coachLine: coach.line,
           coachAt: coach.at,

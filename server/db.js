@@ -31,6 +31,7 @@ db.exec(`
     owner_user_id TEXT NOT NULL REFERENCES users(id),
     invite_code TEXT NOT NULL UNIQUE,
     speed_limit_kmh INTEGER NOT NULL DEFAULT 56,
+    speed_tolerance_mph INTEGER NOT NULL DEFAULT 5,
     created_at INTEGER NOT NULL
   );
 
@@ -88,11 +89,20 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_push_tokens_user ON push_tokens(user_id);
 `);
 
+// Older databases get the new allowance column with the default value.
+const familyColumns = db.prepare('PRAGMA table_info(families)').all().map((col) => col.name);
+if (!familyColumns.includes('speed_tolerance_mph')) {
+  db.exec('ALTER TABLE families ADD COLUMN speed_tolerance_mph INTEGER NOT NULL DEFAULT 5');
+}
+
 // Speeds are stored in km/h. The parent sets and sees the limit in miles per hour.
 export const KMH_PER_MPH = 1.609344;
 export const SPEED_LIMIT_MIN_MPH = 5;
 export const SPEED_LIMIT_MAX_MPH = 125;
 export const DEFAULT_SPEED_LIMIT_MPH = 35;
+// The parent can allow a few mph over the limit before the app sends an alert.
+export const SPEED_TOLERANCE_MIN_MPH = 0;
+export const SPEED_TOLERANCE_MAX_MPH = 15;
 
 export const DEFAULT_SPEED_LIMIT = Math.round(DEFAULT_SPEED_LIMIT_MPH * KMH_PER_MPH);
 export const SPEED_LIMIT_MIN = Math.round(SPEED_LIMIT_MIN_MPH * KMH_PER_MPH);

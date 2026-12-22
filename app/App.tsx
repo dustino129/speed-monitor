@@ -42,6 +42,8 @@ type LastUpload = {
   ts: number;
   speedKmh: number;
   speedLimitKmh: number;
+  alertLimitKmh?: number;
+  toleranceMph?: number;
   overLimit: boolean;
   coachLine?: string;
   coachAt?: number;
@@ -57,7 +59,12 @@ function DriverScreen({ onSwitchRole }: { onSwitchRole: () => void }) {
   const [speedKmh, setSpeedKmh] = useState(0);
   const [lastFixAt, setLastFixAt] = useState<number | null>(null);
   const [lastSentAt, setLastSentAt] = useState<number | null>(null);
-  const [limitInfo, setLimitInfo] = useState<{ speedLimitKmh: number; overLimit: boolean } | null>(null);
+  const [limitInfo, setLimitInfo] = useState<{
+    speedLimitKmh: number;
+    alertLimitKmh: number;
+    toleranceMph: number;
+    overLimit: boolean;
+  } | null>(null);
   const [coachLine, setCoachLine] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [hint, setHint] = useState<string | null>(null);
@@ -112,7 +119,12 @@ function DriverScreen({ onSwitchRole }: { onSwitchRole: () => void }) {
         if (saved.ts > lastUploadRef.current) {
           lastUploadRef.current = saved.ts;
           setLastSentAt(saved.ts);
-          setLimitInfo({ speedLimitKmh: saved.speedLimitKmh, overLimit: saved.overLimit });
+          setLimitInfo({
+            speedLimitKmh: saved.speedLimitKmh,
+            alertLimitKmh: saved.alertLimitKmh ?? saved.speedLimitKmh,
+            toleranceMph: saved.toleranceMph ?? 0,
+            overLimit: saved.overLimit,
+          });
           setCoachLine((current) => (saved.coachLine ? saved.coachLine : current));
           setHint((current) =>
             current && current.startsWith("Can't reach the server") ? null : current,
@@ -158,8 +170,13 @@ function DriverScreen({ onSwitchRole }: { onSwitchRole: () => void }) {
       const sentAt = Date.now();
       lastUploadRef.current = sentAt;
       setLastSentAt(sentAt);
-      setLimitInfo({ speedLimitKmh: result.speedLimitKmh, overLimit: result.overLimit });
-      const coach = await coachOnReading(speed, result.speedLimitKmh).catch(() => null);
+      setLimitInfo({
+        speedLimitKmh: result.speedLimitKmh,
+        alertLimitKmh: result.alertLimitKmh ?? result.speedLimitKmh,
+        toleranceMph: result.toleranceMph ?? 0,
+        overLimit: result.overLimit,
+      });
+      const coach = await coachOnReading(speed, result.alertLimitKmh ?? result.speedLimitKmh).catch(() => null);
       if (coach?.line) setCoachLine(coach.line);
       setHint((value) =>
         value && value.startsWith("Can't reach the server") ? null : value,
@@ -376,8 +393,10 @@ function DriverScreen({ onSwitchRole }: { onSwitchRole: () => void }) {
               <View style={[styles.limitBadge, speeding ? styles.badgeOver : styles.badgeOk]}>
                 <Text style={[styles.badgeText, speeding && styles.badgeTextOver]}>
                   {speeding
-                    ? `Over the limit (${kmhToMph(limitInfo.speedLimitKmh)} mph)`
-                    : `Speed limit ${kmhToMph(limitInfo.speedLimitKmh)} mph`}
+                    ? `Over ${kmhToMph(limitInfo.alertLimitKmh)} mph \u2014 slow down`
+                    : limitInfo.toleranceMph > 0
+                      ? `Limit ${kmhToMph(limitInfo.speedLimitKmh)} mph \u00b7 ${limitInfo.toleranceMph} over OK`
+                      : `Speed limit ${kmhToMph(limitInfo.speedLimitKmh)} mph`}
                 </Text>
               </View>
             ) : null}

@@ -830,8 +830,8 @@ export default function ParentView({ onSwitchRole }: Props) {
 
                 <View style={styles.featureCard}>
                   <Text style={styles.feature}>Live map of where your kid is</Text>
-                  <Text style={styles.feature}>Alerts when your kid goes over the speed limit</Text>
-                  <Text style={styles.feature}>Set the speed limit from your phone</Text>
+                  <Text style={styles.feature}>Alerts when your kid goes too far over the speed limit</Text>
+                  <Text style={styles.feature}>Set the speed limit and how many mph over is OK</Text>
                 </View>
 
                 {offerLoading ? (
@@ -936,7 +936,7 @@ export default function ParentView({ onSwitchRole }: Props) {
                   <Text style={styles.accountValue}>{alertsEnabled ? 'On' : 'Off'}</Text>
                   <Text style={styles.smallText}>
                     {alertsEnabled
-                      ? 'This phone gets a notification when your kid goes over the speed limit.'
+                      ? 'This phone gets a notification when your kid goes too far over the speed limit.'
                       : 'Turn on notifications for HeliWatch in your phone settings to get speed alerts.'}
                   </Text>
                 </View>

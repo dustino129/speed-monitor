@@ -20,6 +20,9 @@
         <label for="limit-input">Speed limit</label>
         <input id="limit-input" type="number" min="5" max="125" step="1" value="" placeholder="--" disabled>
         <span class="unit">mph</span>
+        <label for="tolerance-input">Allow up to</label>
+        <input id="tolerance-input" type="number" min="0" max="15" step="1" value="" placeholder="--" disabled>
+        <span class="unit">mph over</span>
         <button type="submit" id="limit-apply" disabled>Apply</button>
         <span id="limit-saved" class="limit-saved" role="status" aria-live="polite"></span>
       </form>

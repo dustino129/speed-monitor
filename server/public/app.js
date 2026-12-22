@@ -5,10 +5,14 @@
   const KMH_PER_MPH = 1.609344;
   const MIN_LIMIT_MPH = 5;
   const MAX_LIMIT_MPH = 125;
+  const MIN_TOLERANCE_MPH = 0;
+  const MAX_TOLERANCE_MPH = 15;
   const state = {
     drivers: new Map(),
     alerts: [],
     speedLimitMph: null,
+    toleranceMph: null,
+    alertLimitMph: null,
     fitted: false,
   };
 
@@ -20,6 +24,7 @@
     conn: document.getElementById('conn'),
     limitForm: document.getElementById('limit-form'),
     limitInput: document.getElementById('limit-input'),
+    toleranceInput: document.getElementById('tolerance-input'),
     limitApply: document.getElementById('limit-apply'),
     limitSaved: document.getElementById('limit-saved'),
     drivers: document.getElementById('drivers'),
@@ -215,6 +220,9 @@
             '<div class="card-speed"><strong>' + speed + '</strong><span>mph</span></div>' +
             '<div class="card-meta">' +
               '<span>Limit ' + state.speedLimitMph + ' mph</span>' +
+              (state.alertLimitMph != null
+                ? '<span>Alerts over ' + state.alertLimitMph + ' mph</span>'
+                : '') +
               '<span>Top ' + mph(driver.maxSpeedKmh) + ' mph</span>' +
               '<span>Seen ' + timeAgo(driver.lastSeenAt) + '</span>' +
               (driver.accuracy != null ? '<span>\u00b1' + Math.round(driver.accuracy) + ' m</span>' : '') +
@@ -247,14 +255,27 @@
       .join('');
   }
 
+  function applyLimit(msg) {
+    state.speedLimitMph = msg.speedLimitMph != null ? msg.speedLimitMph : mph(msg.speedLimitKmh);
+    state.toleranceMph = msg.toleranceMph != null ? msg.toleranceMph : 0;
+    state.alertLimitMph =
+      msg.alertLimitMph != null
+        ? msg.alertLimitMph
+        : state.speedLimitMph + state.toleranceMph;
+  }
+
   function renderLimit() {
     if (state.speedLimitMph == null) return;
     if (els.limitInput.disabled) {
       els.limitInput.disabled = false;
+      if (els.toleranceInput) els.toleranceInput.disabled = false;
       if (els.limitApply) els.limitApply.disabled = false;
     }
     if (document.activeElement !== els.limitInput) {
       els.limitInput.value = String(state.speedLimitMph);
+    }
+    if (els.toleranceInput && document.activeElement !== els.toleranceInput) {
+      els.toleranceInput.value = String(state.toleranceMph);
     }
   }
 
@@ -315,7 +336,7 @@
 
   function handleMessage(msg) {
     if (msg.type === 'snapshot') {
-      state.speedLimitMph = msg.speedLimitMph != null ? msg.speedLimitMph : mph(msg.speedLimitKmh);
+      applyLimit(msg);
       state.alerts = Array.isArray(msg.alerts) ? msg.alerts : [];
       if (msg.familyCode && els.familyCode) {
         els.familyCode.textContent = msg.familyCode;
@@ -349,12 +370,12 @@
     }
 
     if (msg.type === 'limit') {
-      state.speedLimitMph = msg.speedLimitMph != null ? msg.speedLimitMph : mph(msg.speedLimitKmh);
+      applyLimit(msg);
       renderLimit();
       renderDrivers();
       if (pendingLimitSave) {
         pendingLimitSave = false;
-        showLimitSaved(state.speedLimitMph);
+        showLimitSaved();
       }
       return;
     }
@@ -364,18 +385,25 @@
       if (els.limitSaved) els.limitSaved.textContent = '';
       if (state.speedLimitMph != null) {
         els.limitInput.value = String(state.speedLimitMph);
+        if (els.toleranceInput) els.toleranceInput.value = String(state.toleranceMph);
       }
-      els.limitInput.setCustomValidity(msg.message);
-      els.limitInput.reportValidity();
+      const target =
+        els.toleranceInput && String(msg.message || '').indexOf('Allowance') === 0
+          ? els.toleranceInput
+          : els.limitInput;
+      target.setCustomValidity(msg.message);
+      target.reportValidity();
     }
   }
 
   let pendingLimitSave = false;
   let limitSavedTimer = null;
 
-  function showLimitSaved(mphValue) {
+  function showLimitSaved() {
     if (!els.limitSaved) return;
-    els.limitSaved.textContent = 'Saved: ' + mphValue + ' mph';
+    els.limitSaved.textContent =
+      'Saved: ' + state.speedLimitMph + ' mph' +
+      (state.toleranceMph ? ' + ' + state.toleranceMph + ' over' : '');
     clearTimeout(limitSavedTimer);
     limitSavedTimer = setTimeout(function () {
       els.limitSaved.textContent = '';
@@ -385,6 +413,7 @@
   els.limitForm.addEventListener('submit', function (event) {
     event.preventDefault();
     els.limitInput.setCustomValidity('');
+    if (els.toleranceInput) els.toleranceInput.setCustomValidity('');
     const limit = Number(els.limitInput.value);
     if (!Number.isFinite(limit) || limit < MIN_LIMIT_MPH || limit > MAX_LIMIT_MPH) {
       els.limitInput.setCustomValidity(
@@ -393,10 +422,27 @@
       els.limitInput.reportValidity();
       return;
     }
+    const tolerance = els.toleranceInput ? Number(els.toleranceInput.value) : state.toleranceMph;
+    if (
+      els.toleranceInput &&
+      (!Number.isFinite(tolerance) || tolerance < MIN_TOLERANCE_MPH || tolerance > MAX_TOLERANCE_MPH)
+    ) {
+      els.toleranceInput.setCustomValidity(
+        'Use a value between ' + MIN_TOLERANCE_MPH + ' and ' + MAX_TOLERANCE_MPH + ' mph over.',
+      );
+      els.toleranceInput.reportValidity();
+      return;
+    }
     if (socket && socket.readyState === WebSocket.OPEN) {
       pendingLimitSave = true;
       if (els.limitSaved) els.limitSaved.textContent = 'Saving...';
-      socket.send(JSON.stringify({ type: 'setLimit', speedLimitMph: Math.round(limit) }));
+      socket.send(
+        JSON.stringify({
+          type: 'setLimit',
+          speedLimitMph: Math.round(limit),
+          toleranceMph: Math.round(tolerance || 0),
+        }),
+      );
     } else {
       els.limitInput.setCustomValidity('Not connected to the server yet.');
       els.limitInput.reportValidity();
@@ -406,6 +452,12 @@
   els.limitInput.addEventListener('input', function () {
     els.limitInput.setCustomValidity('');
   });
+
+  if (els.toleranceInput) {
+    els.toleranceInput.addEventListener('input', function () {
+      els.toleranceInput.setCustomValidity('');
+    });
+  }
 
   els.drivers.addEventListener('click', function (event) {
     const button = event.target.closest('[data-locate]');
