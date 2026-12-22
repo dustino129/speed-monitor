@@ -17,6 +17,7 @@ import {
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { endTripOnServer, joinFamily, sendLocation } from './src/api';
 import { BACKGROUND_LOCATION_TASK } from './src/backgroundTask';
+import { coachOnReading, resetCoach } from './src/coach';
 import ParentView from './src/ParentView';
 import { buildPayload, speedKmhFrom } from './src/payload';
 import { kmhToMph } from './src/units';
@@ -37,7 +38,14 @@ const UPLOAD_INTERVAL_MS = 3000;
 const FOREGROUND_FALLBACK_MS = 9000;
 const STALE_AFTER_MS = 12000;
 
-type LastUpload = { ts: number; speedKmh: number; speedLimitKmh: number; overLimit: boolean };
+type LastUpload = {
+  ts: number;
+  speedKmh: number;
+  speedLimitKmh: number;
+  overLimit: boolean;
+  coachLine?: string;
+  coachAt?: number;
+};
 
 function DriverScreen({ onSwitchRole }: { onSwitchRole: () => void }) {
   const [nameInput, setNameInput] = useState('');
@@ -50,6 +58,7 @@ function DriverScreen({ onSwitchRole }: { onSwitchRole: () => void }) {
   const [lastFixAt, setLastFixAt] = useState<number | null>(null);
   const [lastSentAt, setLastSentAt] = useState<number | null>(null);
   const [limitInfo, setLimitInfo] = useState<{ speedLimitKmh: number; overLimit: boolean } | null>(null);
+  const [coachLine, setCoachLine] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [hint, setHint] = useState<string | null>(null);
   const [now, setNow] = useState(Date.now());
@@ -104,6 +113,7 @@ function DriverScreen({ onSwitchRole }: { onSwitchRole: () => void }) {
           lastUploadRef.current = saved.ts;
           setLastSentAt(saved.ts);
           setLimitInfo({ speedLimitKmh: saved.speedLimitKmh, overLimit: saved.overLimit });
+          setCoachLine((current) => (saved.coachLine ? saved.coachLine : current));
           setHint((current) =>
             current && current.startsWith("Can't reach the server") ? null : current,
           );
@@ -149,6 +159,8 @@ function DriverScreen({ onSwitchRole }: { onSwitchRole: () => void }) {
       lastUploadRef.current = sentAt;
       setLastSentAt(sentAt);
       setLimitInfo({ speedLimitKmh: result.speedLimitKmh, overLimit: result.overLimit });
+      const coach = await coachOnReading(speed, result.speedLimitKmh).catch(() => null);
+      if (coach?.line) setCoachLine(coach.line);
       setHint((value) =>
         value && value.startsWith("Can't reach the server") ? null : value,
       );
@@ -236,8 +248,10 @@ function DriverScreen({ onSwitchRole }: { onSwitchRole: () => void }) {
       setLastSentAt(null);
       setLastFixAt(null);
       setLimitInfo(null);
+      setCoachLine('');
       setSpeedKmh(0);
       await AsyncStorage.removeItem(LAST_UPLOAD_KEY).catch(() => {});
+      await resetCoach();
 
       if (!IS_WEB) {
         const background = await Location.requestBackgroundPermissionsAsync();
@@ -291,6 +305,8 @@ function DriverScreen({ onSwitchRole }: { onSwitchRole: () => void }) {
       setSpeedKmh(0);
       setLastFixAt(null);
       setLimitInfo(null);
+      setCoachLine('');
+      await resetCoach();
       const serverUrl = normalizeServerUrl(settingsRef.current.serverUrl);
       if (serverUrl) {
         try {
@@ -363,6 +379,11 @@ function DriverScreen({ onSwitchRole }: { onSwitchRole: () => void }) {
                     ? `Over the limit (${kmhToMph(limitInfo.speedLimitKmh)} mph)`
                     : `Speed limit ${kmhToMph(limitInfo.speedLimitKmh)} mph`}
                 </Text>
+              </View>
+            ) : null}
+            {tracking && coachLine ? (
+              <View style={styles.coachNote}>
+                <Text style={styles.coachNoteText}>{coachLine}</Text>
               </View>
             ) : null}
             {tracking ? <Text style={styles.sentText}>{sentText}</Text> : null}
@@ -610,6 +631,16 @@ const styles = StyleSheet.create({
   badgeOver: { backgroundColor: '#7f1d1d' },
   badgeText: { color: '#86efac', fontSize: 13, fontWeight: '700' },
   badgeTextOver: { color: '#fecaca' },
+  coachNote: {
+    marginTop: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 12,
+    backgroundColor: '#0f172a',
+    borderWidth: 1,
+    borderColor: '#f59e0b',
+  },
+  coachNoteText: { color: '#fde68a', fontSize: 15, fontWeight: '700', textAlign: 'center' },
   sentText: { color: '#94a3b8', fontSize: 13, marginTop: 10 },
   note: { borderRadius: 12, padding: 12, borderWidth: 1 },
   noteError: { backgroundColor: '#3b1111', borderColor: '#ef4444' },

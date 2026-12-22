@@ -3,6 +3,7 @@ import * as Location from 'expo-location';
 import * as TaskManager from 'expo-task-manager';
 import { Platform } from 'react-native';
 import { sendLocation } from './api';
+import { coachOnReading } from './coach';
 import { buildPayload, speedKmhFrom } from './payload';
 import { DRIVER_TOKEN_KEY, LAST_UPLOAD_KEY, loadSettings, normalizeServerUrl } from './settings';
 
@@ -33,7 +34,15 @@ if (Platform.OS !== 'web') {
       const payload = await buildPayload(settings, latest, speedKmh);
       const result = await sendLocation(serverUrl, payload, driverToken);
 
-      // The screen polls this value so it can show "last update" and the speed limit.
+      // The Speed Coach speaks to the kid when the phone stays over the limit.
+      let coach = { line: '', at: 0 };
+      try {
+        coach = await coachOnReading(speedKmh, result.speedLimitKmh);
+      } catch {
+        // The coach must never stop the location upload.
+      }
+
+      // The screen polls this value so it can show "last update", the speed limit and the coach line.
       await AsyncStorage.setItem(
         LAST_UPLOAD_KEY,
         JSON.stringify({
@@ -41,6 +50,8 @@ if (Platform.OS !== 'web') {
           speedKmh,
           speedLimitKmh: result.speedLimitKmh,
           overLimit: result.overLimit,
+          coachLine: coach.line,
+          coachAt: coach.at,
         }),
       );
     } catch (err) {
