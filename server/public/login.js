@@ -81,7 +81,7 @@
     const signup = mode === 'signup';
     titleEl.textContent = signup ? 'Create an account' : 'Log in';
     subEl.textContent = signup
-      ? 'Create a parent account for your family. The monthly plan is $4.99.'
+      ? 'Create a parent account for your family. The plan is $4.99 a month after a 7-day free trial.'
       : 'Use the parent account for this family.';
     submitBtn.textContent = signup ? 'Create account' : 'Log in';
     passwordInput.setAttribute('autocomplete', signup ? 'new-password' : 'current-password');

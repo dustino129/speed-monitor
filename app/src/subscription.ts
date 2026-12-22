@@ -7,7 +7,21 @@ export const ENTITLEMENT_ID = process.env.EXPO_PUBLIC_RC_ENTITLEMENT || 'parent_
 export type MonthlyOffer = {
   package: PurchasesPackage;
   priceString: string;
+  /** Days of free trial on the monthly product. 0 when there is no free trial. */
+  freeTrialDays: number;
 };
+
+/** Reads the free trial length from the store product's introductory offer. */
+function freeTrialDays(product: PurchasesPackage['product']): number {
+  const intro = product.introPrice;
+  if (!intro || intro.price !== 0) return 0;
+  const units = Number(intro.periodNumberOfUnits) || 1;
+  const unit = String(intro.periodUnit || intro.period || '').toUpperCase();
+  if (unit.includes('DAY')) return units;
+  if (unit.includes('WEEK')) return units * 7;
+  if (unit.includes('MONTH')) return units * 30;
+  return 0;
+}
 
 function apiKey(): string {
   return Platform.OS === 'ios'
@@ -40,7 +54,11 @@ export async function getMonthlyOffer(): Promise<MonthlyOffer | null> {
   const pkg =
     current.availablePackages.find((item) => item.packageType === PACKAGE_TYPE.MONTHLY) ?? null;
   if (!pkg) return null;
-  return { package: pkg, priceString: pkg.product.priceString };
+  return {
+    package: pkg,
+    priceString: pkg.product.priceString,
+    freeTrialDays: freeTrialDays(pkg.product),
+  };
 }
 
 export async function purchaseMonthly(pkg: PurchasesPackage): Promise<void> {

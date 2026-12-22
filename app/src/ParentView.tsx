@@ -54,7 +54,7 @@ const STORE_NAME = Platform.OS === 'ios' ? 'App Store' : 'Google Play';
 /**
  * Parent flow on the phone:
  * 1. Log in or create an account on the hosted server.
- * 2. Subscribe for $4.99/month (App Store / Google Play via RevenueCat).
+ * 2. Start the 7-day free trial, then $4.99/month (App Store / Google Play via RevenueCat).
  * 3. See the live map of the family's drivers inside a WebView.
  */
 export default function ParentView({ onSwitchRole }: Props) {
@@ -592,7 +592,7 @@ export default function ParentView({ onSwitchRole }: Props) {
                 </Text>
                 <Text style={styles.formSub}>
                   {mode === 'signup'
-                    ? 'Create a parent account for your family. The monthly plan is $4.99.'
+                    ? 'Create a parent account for your family. The plan is $4.99 a month after a 7-day free trial.'
                     : 'Use the parent account for this family.'}
                 </Text>
 
@@ -752,9 +752,15 @@ export default function ParentView({ onSwitchRole }: Props) {
                   <Text style={styles.price}>{offer ? offer.priceString : '$4.99'}</Text>
                   <Text style={styles.priceUnit}>/ month</Text>
                 </View>
+                {offer && offer.freeTrialDays > 0 ? (
+                  <View style={styles.trialBadge}>
+                    <Text style={styles.trialBadgeText}>{offer.freeTrialDays} days free</Text>
+                  </View>
+                ) : null}
                 <Text style={styles.paywallNote}>
-                  Payment is charged to your {STORE_NAME} account when you confirm. Renews each
-                  month until you cancel. Cancel anytime in your {STORE_NAME} settings.
+                  {offer && offer.freeTrialDays > 0
+                    ? `Your first ${offer.freeTrialDays} days are free. After that, your ${STORE_NAME} account is charged ${offer.priceString} each month. Renews each month until you cancel. Cancel at least 24 hours before the ${offer.freeTrialDays} days end to pay nothing.`
+                    : `Payment is charged to your ${STORE_NAME} account when you confirm. Renews each month until you cancel. Cancel anytime in your ${STORE_NAME} settings.`}
                 </Text>
 
                 <View style={styles.featureCard}>
@@ -780,7 +786,9 @@ export default function ParentView({ onSwitchRole }: Props) {
                       <ActivityIndicator color="#ffffff" />
                     ) : (
                       <Text style={styles.primaryButtonText}>
-                        Subscribe for {offer.priceString} a month
+                        {offer.freeTrialDays > 0
+                          ? `Start ${offer.freeTrialDays}-day free trial`
+                          : `Subscribe for ${offer.priceString} a month`}
                       </Text>
                     )}
                   </Pressable>
@@ -1138,6 +1146,16 @@ const styles = StyleSheet.create({
   priceRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 8, marginTop: 4 },
   price: { color: '#f8fafc', fontSize: 44, fontWeight: '800', lineHeight: 48 },
   priceUnit: { color: '#94a3b8', fontSize: 17, fontWeight: '700', marginBottom: 8 },
+  trialBadge: {
+    alignSelf: 'flex-start',
+    backgroundColor: '#14532d',
+    borderColor: '#22c55e',
+    borderWidth: 1,
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+  },
+  trialBadgeText: { color: '#bbf7d0', fontSize: 13, fontWeight: '800' },
   paywallNote: { color: '#94a3b8', fontSize: 13, lineHeight: 19 },
   featureCard: {
     backgroundColor: '#1e293b',

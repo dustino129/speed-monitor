@@ -2,7 +2,7 @@
 
 export const ENTITLEMENT_ID = 'parent_pro';
 
-export type MonthlyOffer = { priceString: string };
+export type MonthlyOffer = { priceString: string; freeTrialDays: number };
 
 export function isBillingConfigured(): boolean {
   return false;
