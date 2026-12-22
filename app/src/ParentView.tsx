@@ -16,6 +16,7 @@ import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { WebView } from 'react-native-webview';
 import {
   AccountError,
+  changePassword,
   createWebCode,
   deleteAccount,
   fetchMe,
@@ -93,6 +94,14 @@ export default function ParentView({ onSwitchRole }: Props) {
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
+  // Change password
+  const [pwCurrent, setPwCurrent] = useState('');
+  const [pwNew, setPwNew] = useState('');
+  const [pwConfirm, setPwConfirm] = useState('');
+  const [pwBusy, setPwBusy] = useState(false);
+  const [pwError, setPwError] = useState<string | null>(null);
+  const [pwMessage, setPwMessage] = useState<string | null>(null);
+
   // Live map
   const [dashboardUrl, setDashboardUrl] = useState('');
   const [dashboardLoading, setDashboardLoading] = useState(false);
@@ -140,6 +149,12 @@ export default function ParentView({ onSwitchRole }: Props) {
     setConfirmDelete(false);
     setDeleteError(null);
     setDeleteBusy(false);
+    setPwCurrent('');
+    setPwNew('');
+    setPwConfirm('');
+    setPwBusy(false);
+    setPwError(null);
+    setPwMessage(null);
     setDashboardLoading(false);
     setDashboardFailed(false);
     setAlertsEnabled(false);
@@ -269,12 +284,22 @@ export default function ParentView({ onSwitchRole }: Props) {
   const openAccount = useCallback(() => {
     setConfirmDelete(false);
     setDeleteError(null);
+    setPwCurrent('');
+    setPwNew('');
+    setPwConfirm('');
+    setPwError(null);
+    setPwMessage(null);
     setStage('account');
   }, []);
 
   const closeAccount = useCallback(() => {
     setConfirmDelete(false);
     setDeleteError(null);
+    setPwCurrent('');
+    setPwNew('');
+    setPwConfirm('');
+    setPwError(null);
+    setPwMessage(null);
     if (me?.subscription.active) setDashboardUrl('');
     setStage(me?.subscription.active ? 'dashboard' : 'paywall');
   }, [me]);
@@ -309,6 +334,40 @@ export default function ParentView({ onSwitchRole }: Props) {
       setDeleteBusy(false);
     }
   }, [clearSession, deleteBusy, serverUrl, token]);
+
+  const submitPasswordChange = useCallback(async () => {
+    if (pwBusy) return;
+    setPwError(null);
+    setPwMessage(null);
+    if (!pwCurrent || !pwNew) {
+      setPwError('Enter your current password and a new password.');
+      return;
+    }
+    if (pwNew.length < 8) {
+      setPwError('Use a new password with at least 8 characters.');
+      return;
+    }
+    if (pwNew !== pwConfirm) {
+      setPwError('The new passwords do not match.');
+      return;
+    }
+    setPwBusy(true);
+    try {
+      await changePassword(serverUrl, token, pwCurrent, pwNew);
+      setPwCurrent('');
+      setPwNew('');
+      setPwConfirm('');
+      setPwMessage('Your password is changed.');
+    } catch (err) {
+      if (err instanceof AccountError && err.status === 401) {
+        await clearSession();
+        return;
+      }
+      setPwError(err instanceof Error ? err.message : 'Could not change the password. Try again.');
+    } finally {
+      setPwBusy(false);
+    }
+  }, [clearSession, pwBusy, pwConfirm, pwCurrent, pwNew, serverUrl, token]);
 
   const submitAuth = useCallback(async () => {
     if (authBusy) return;
@@ -732,6 +791,12 @@ export default function ParentView({ onSwitchRole }: Props) {
                   </Text>
                 </Pressable>
 
+                {mode === 'login' ? (
+                  <Pressable onPress={() => openLegal('/forgot')} style={styles.linkButton}>
+                    <Text style={styles.linkButtonText}>Forgot password?</Text>
+                  </Pressable>
+                ) : null}
+
                 <Pressable
                   onPress={onSwitchRole}
                   style={({ pressed }) => [styles.secondaryButton, pressed && styles.pressed]}
@@ -874,6 +939,85 @@ export default function ParentView({ onSwitchRole }: Props) {
                       ? 'This phone gets a notification when your kid goes over the speed limit.'
                       : 'Turn on notifications for HeliWatch in your phone settings to get speed alerts.'}
                   </Text>
+                </View>
+
+                <View style={styles.card}>
+                  <Text style={styles.label}>Change password</Text>
+                  <Text style={styles.smallText}>
+                    Use at least 8 characters. You stay logged in on this phone.
+                  </Text>
+                  <Text style={[styles.label, styles.labelSpaced]}>Current password</Text>
+                  <TextInput
+                    style={styles.input}
+                    value={pwCurrent}
+                    onChangeText={(text) => {
+                      setPwCurrent(text);
+                      setPwError(null);
+                      setPwMessage(null);
+                    }}
+                    placeholder="Your current password"
+                    placeholderTextColor="#64748b"
+                    secureTextEntry
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                  />
+                  <Text style={[styles.label, styles.labelSpaced]}>New password</Text>
+                  <TextInput
+                    style={styles.input}
+                    value={pwNew}
+                    onChangeText={(text) => {
+                      setPwNew(text);
+                      setPwError(null);
+                      setPwMessage(null);
+                    }}
+                    placeholder="At least 8 characters"
+                    placeholderTextColor="#64748b"
+                    secureTextEntry
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                  />
+                  <Text style={[styles.label, styles.labelSpaced]}>Repeat the new password</Text>
+                  <TextInput
+                    style={styles.input}
+                    value={pwConfirm}
+                    onChangeText={(text) => {
+                      setPwConfirm(text);
+                      setPwError(null);
+                      setPwMessage(null);
+                    }}
+                    placeholder="Type the new password again"
+                    placeholderTextColor="#64748b"
+                    secureTextEntry
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    returnKeyType="go"
+                    onSubmitEditing={submitPasswordChange}
+                  />
+                  {pwError ? (
+                    <View style={[styles.errorNote, styles.deleteNote]}>
+                      <Text style={styles.errorNoteText}>{pwError}</Text>
+                    </View>
+                  ) : null}
+                  {pwMessage ? (
+                    <View style={[styles.infoNote, styles.deleteNote]}>
+                      <Text style={styles.infoNoteText}>{pwMessage}</Text>
+                    </View>
+                  ) : null}
+                  <Pressable
+                    onPress={submitPasswordChange}
+                    disabled={pwBusy}
+                    style={({ pressed }) => [
+                      styles.primaryButton,
+                      styles.deleteNote,
+                      (pwBusy || pressed) && styles.pressed,
+                    ]}
+                  >
+                    {pwBusy ? (
+                      <ActivityIndicator color="#ffffff" />
+                    ) : (
+                      <Text style={styles.primaryButtonText}>Change password</Text>
+                    )}
+                  </Pressable>
                 </View>
 
                 {legalLinks}

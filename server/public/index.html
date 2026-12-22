@@ -15,12 +15,13 @@
       <small>Parent view</small>
     </div>
     <div class="header-tools">
-      <span class="family-chip">Family code <strong id="family-code">...</strong></span>
+      <span class="family-chip">Family code <strong id="family-code">Loading...</strong></span>
       <form id="limit-form" class="limit">
         <label for="limit-input">Speed limit</label>
-        <input id="limit-input" type="number" min="5" max="125" step="1" value="35">
+        <input id="limit-input" type="number" min="5" max="125" step="1" value="" placeholder="--" disabled>
         <span class="unit">mph</span>
-        <button type="submit">Apply</button>
+        <button type="submit" id="limit-apply" disabled>Apply</button>
+        <span id="limit-saved" class="limit-saved" role="status" aria-live="polite"></span>
       </form>
       <span id="conn" class="pill">Connecting...</span>
       <button id="logout" class="logout-btn" type="button">Log out</button>

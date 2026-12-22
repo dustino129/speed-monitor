@@ -842,6 +842,33 @@ app.post('/api/account/delete', (req, res) => {
   res.json({ ok: true });
 });
 
+app.post('/api/account/password', authLimiter, (req, res) => {
+  const parent = parentFromRequest(req);
+  if (!parent) return res.status(401).json({ error: 'Please log in again.' });
+  const currentPassword = String(req.body?.currentPassword || '');
+  const newPassword = String(req.body?.newPassword || '');
+  const user = db.prepare('SELECT * FROM users WHERE id = ?').get(parent.user.id);
+  if (!user || !verifyPassword(currentPassword, user.password_hash)) {
+    return res.status(400).json({ error: 'Your current password is wrong.' });
+  }
+  if (newPassword.length < 8) {
+    return res.status(400).json({ error: 'Use a new password with at least 8 characters.' });
+  }
+  if (newPassword.length > 200) {
+    return res.status(400).json({ error: 'The new password is too long.' });
+  }
+  db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(
+    hashPassword(newPassword),
+    user.id,
+  );
+  // Keep this phone logged in. Log the account out everywhere else.
+  db.prepare('DELETE FROM sessions WHERE user_id = ? AND token_hash != ?').run(
+    user.id,
+    hashToken(bearerToken(req)),
+  );
+  res.json({ ok: true });
+});
+
 app.post('/api/push/register', (req, res) => {
   const parent = parentFromRequest(req);
   if (!parent) return res.status(401).json({ error: 'Please log in again.' });
@@ -905,6 +932,15 @@ app.get('/login', (req, res) => {
   if (session) return res.redirect(canUseSite(session.user) ? '/' : '/subscribe');
   res.setHeader('Cache-Control', 'no-store');
   res.sendFile(path.join(__dirname, 'public', 'login.html'));
+});
+
+// Help page for a parent who forgot the password. The owner sets a new one from the owner page.
+app.get('/forgot', (req, res) => {
+  const html = fs
+    .readFileSync(path.join(__dirname, 'public', 'forgot.html'), 'utf8')
+    .replaceAll('{{SUPPORT_EMAIL}}', SUPPORT_EMAIL);
+  res.setHeader('Cache-Control', 'no-store');
+  res.type('html').send(html);
 });
 
 app.get('/subscribe', (req, res) => {
@@ -1006,6 +1042,34 @@ app.post('/api/admin/accounts/:id/revoke', (req, res) => {
   res.json({ ok: true });
 });
 
+app.post('/api/admin/accounts/:id/reset-password', (req, res) => {
+  const session = ownerOnly(req, res);
+  if (!session) return;
+  const user = db.prepare('SELECT * FROM users WHERE id = ?').get(req.params.id);
+  if (!user) return res.status(404).json({ error: 'Account not found.' });
+  if (user.id === session.user.id) {
+    return res.status(400).json({ error: 'Change your own password from the app account screen.' });
+  }
+  // A readable temporary password: three groups of four characters.
+  const alphabet = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const groups = [];
+  for (let g = 0; g < 3; g += 1) {
+    let part = '';
+    for (let i = 0; i < 4; i += 1) part += alphabet[crypto.randomInt(alphabet.length)];
+    groups.push(part);
+  }
+  const password = groups.join('-');
+  db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(
+    hashPassword(password),
+    user.id,
+  );
+  db.prepare('DELETE FROM sessions WHERE user_id = ?').run(user.id);
+  for (const [ws, meta] of parents) {
+    if (meta.userId === user.id) ws.close(4401, 'login required');
+  }
+  res.json({ ok: true, password });
+});
+
 app.post('/api/admin/accounts/:id/delete', (req, res) => {
   const session = ownerOnly(req, res);
   if (!session) return;
@@ -1077,6 +1141,15 @@ app.post('/api/auth/web-logout', (req, res) => {
 });
 
 app.use(express.static(path.join(__dirname, 'public'), { index: false }));
+
+// Friendly page for unknown addresses.
+app.use((req, res) => {
+  if ((req.method !== 'GET' && req.method !== 'HEAD') || req.path.startsWith('/api/')) {
+    return res.status(404).json({ error: 'Not found.' });
+  }
+  res.setHeader('Cache-Control', 'no-store');
+  res.status(404).sendFile(path.join(__dirname, 'public', '404.html'));
+});
 
 app.use((err, req, res, next) => {
   if (err && err.type === 'entity.parse.failed') {

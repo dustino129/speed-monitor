@@ -110,6 +110,14 @@
         actions.appendChild(remove);
       }
       if (account.id !== me) {
+        const reset = button('New password', '', function () {
+          if (!window.confirm('Set a new temporary password for ' + account.email + '? They will be logged out on all devices.')) return;
+          run(async function () {
+            const data = await api('/api/admin/accounts/' + encodeURIComponent(account.id) + '/reset-password', 'POST');
+            window.prompt('Temporary password for ' + account.email + '. Copy it and send it to the parent. They must change it in the app after they log in.', data.password);
+          }, reset);
+        });
+        actions.appendChild(reset);
         const del = button('Delete', 'danger', function () {
           if (!window.confirm('Delete the account ' + account.email + ' and all its family data?')) return;
           run(function () { return api('/api/admin/accounts/' + encodeURIComponent(account.id) + '/delete', 'POST'); }, del);

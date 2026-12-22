@@ -3,13 +3,12 @@
   'use strict';
 
   const KMH_PER_MPH = 1.609344;
-  const DEFAULT_LIMIT_MPH = 35;
   const MIN_LIMIT_MPH = 5;
   const MAX_LIMIT_MPH = 125;
   const state = {
     drivers: new Map(),
     alerts: [],
-    speedLimitMph: DEFAULT_LIMIT_MPH,
+    speedLimitMph: null,
     fitted: false,
   };
 
@@ -21,6 +20,8 @@
     conn: document.getElementById('conn'),
     limitForm: document.getElementById('limit-form'),
     limitInput: document.getElementById('limit-input'),
+    limitApply: document.getElementById('limit-apply'),
+    limitSaved: document.getElementById('limit-saved'),
     drivers: document.getElementById('drivers'),
     alerts: document.getElementById('alerts'),
     empty: document.getElementById('empty'),
@@ -35,7 +36,8 @@
   let layers = new Map(); // driverId -> { marker, trail }
 
   if (window.L) {
-    map = L.map(mapEl, { zoomControl: true }).setView([37.7749, -122.4194], 13);
+    // Start with a wide view of the US. The map zooms in when a driver connects.
+    map = L.map(mapEl, { zoomControl: true }).setView([39.8283, -98.5795], 4);
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
       maxZoom: 19,
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
@@ -246,6 +248,11 @@
   }
 
   function renderLimit() {
+    if (state.speedLimitMph == null) return;
+    if (els.limitInput.disabled) {
+      els.limitInput.disabled = false;
+      if (els.limitApply) els.limitApply.disabled = false;
+    }
     if (document.activeElement !== els.limitInput) {
       els.limitInput.value = String(state.speedLimitMph);
     }
@@ -345,14 +352,34 @@
       state.speedLimitMph = msg.speedLimitMph != null ? msg.speedLimitMph : mph(msg.speedLimitKmh);
       renderLimit();
       renderDrivers();
+      if (pendingLimitSave) {
+        pendingLimitSave = false;
+        showLimitSaved(state.speedLimitMph);
+      }
       return;
     }
 
     if (msg.type === 'error') {
-      els.limitInput.value = String(state.speedLimitMph);
+      pendingLimitSave = false;
+      if (els.limitSaved) els.limitSaved.textContent = '';
+      if (state.speedLimitMph != null) {
+        els.limitInput.value = String(state.speedLimitMph);
+      }
       els.limitInput.setCustomValidity(msg.message);
       els.limitInput.reportValidity();
     }
+  }
+
+  let pendingLimitSave = false;
+  let limitSavedTimer = null;
+
+  function showLimitSaved(mphValue) {
+    if (!els.limitSaved) return;
+    els.limitSaved.textContent = 'Saved: ' + mphValue + ' mph';
+    clearTimeout(limitSavedTimer);
+    limitSavedTimer = setTimeout(function () {
+      els.limitSaved.textContent = '';
+    }, 4000);
   }
 
   els.limitForm.addEventListener('submit', function (event) {
@@ -367,6 +394,8 @@
       return;
     }
     if (socket && socket.readyState === WebSocket.OPEN) {
+      pendingLimitSave = true;
+      if (els.limitSaved) els.limitSaved.textContent = 'Saving...';
       socket.send(JSON.stringify({ type: 'setLimit', speedLimitMph: Math.round(limit) }));
     } else {
       els.limitInput.setCustomValidity('Not connected to the server yet.');

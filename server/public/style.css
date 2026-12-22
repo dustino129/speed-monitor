@@ -100,6 +100,11 @@ header {
 
 .limit button:hover { background: #0369a1; }
 
+.limit input:disabled,
+.limit button:disabled { opacity: 0.55; cursor: not-allowed; }
+
+.limit-saved { color: #86efac; font-size: 13px; font-weight: 600; }
+
 .pill {
   padding: 5px 12px;
   border-radius: 999px;

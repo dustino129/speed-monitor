@@ -110,6 +110,20 @@ export function logOut(serverUrl: string, token: string): Promise<{ ok: true }> 
   return request<{ ok: true }>(serverUrl, '/api/auth/logout', { method: 'POST', token });
 }
 
+/** Changes the password of the logged-in parent account. */
+export function changePassword(
+  serverUrl: string,
+  token: string,
+  currentPassword: string,
+  newPassword: string,
+): Promise<{ ok: true }> {
+  return request<{ ok: true }>(serverUrl, '/api/account/password', {
+    method: 'POST',
+    token,
+    body: { currentPassword, newPassword },
+  });
+}
+
 /** Permanently deletes the parent account and all family data on the server. */
 export function deleteAccount(serverUrl: string, token: string): Promise<{ ok: true }> {
   return request<{ ok: true }>(serverUrl, '/api/account/delete', { method: 'POST', token });
