@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>HeliWatch - Owner page</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body class="owner-body">
+  <header>
+    <div class="brand">
+      <span class="pulse"></span>
+      <strong>HeliWatch</strong>
+      <small>Owner page</small>
+    </div>
+    <div class="header-tools">
+      <a class="owner-link" href="/">Live map</a>
+      <button id="refresh" class="logout-btn" type="button">Refresh</button>
+      <button id="logout" class="logout-btn" type="button">Log out</button>
+    </div>
+  </header>
+
+  <main class="owner-main">
+    <div class="owner-top">
+      <h1>Parent accounts</h1>
+      <p id="account-count" class="owner-count"></p>
+    </div>
+    <p id="admin-error" class="owner-error hidden"></p>
+    <div class="owner-table-wrap">
+      <table class="owner-table">
+        <thead>
+          <tr>
+            <th>Email</th>
+            <th>Signed up</th>
+            <th>Plan</th>
+            <th>Family code</th>
+            <th>Kids</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody id="accounts"></tbody>
+      </table>
+    </div>
+  </main>
+
+  <script src="/admin.js"></script>
+</body>
+</html>

@@ -35,6 +35,13 @@ const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const WEB_CODE_TTL_MS = 2 * 60 * 1000;
 const RC_WEBHOOK_SECRET = process.env.REVENUECAT_WEBHOOK_SECRET || '';
 const SUPPORT_EMAIL = (process.env.SUPPORT_EMAIL || 'support@example.com').replace(/[<>&"']/g, '');
+// Owner accounts: they can open the site and the owner page without a paid plan.
+const ADMIN_EMAILS = new Set(
+  (process.env.ADMIN_EMAILS || 'd.m.mckenzie1987@gmail.com')
+    .split(',')
+    .map((value) => value.trim().toLowerCase())
+    .filter(Boolean),
+);
 const TURNSTILE_SECRET_KEY = process.env.TURNSTILE_SECRET_KEY || '';
 const TURNSTILE_SITE_KEY = process.env.TURNSTILE_SITE_KEY || '';
 const TURNSTILE_VERIFY_URL = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
@@ -167,6 +174,14 @@ function disconnectParents(userId) {
 // ---------------------------------------------------------------------------
 function findUserByEmail(email) {
   return db.prepare('SELECT * FROM users WHERE email = ?').get(email);
+}
+
+function isAdmin(user) {
+  return Boolean(user && ADMIN_EMAILS.has(String(user.email || '').trim().toLowerCase()));
+}
+
+function canUseSite(user) {
+  return isAdmin(user) || isSubscribed(user);
 }
 
 function findFamilyForUser(userId) {
@@ -873,7 +888,7 @@ app.post('/api/trip/stop', (req, res) => {
 app.get('/', (req, res) => {
   const session = cookieSession(req);
   if (!session) return res.redirect('/login');
-  if (!isSubscribed(session.user)) return res.redirect('/subscribe');
+  if (!canUseSite(session.user)) return res.redirect('/subscribe');
   res.setHeader('Cache-Control', 'no-store');
   res.sendFile(path.join(__dirname, 'public', 'index.html'));
 });
@@ -887,7 +902,7 @@ app.get('/captcha', (req, res) => {
 
 app.get('/login', (req, res) => {
   const session = cookieSession(req);
-  if (session) return res.redirect(isSubscribed(session.user) ? '/' : '/subscribe');
+  if (session) return res.redirect(canUseSite(session.user) ? '/' : '/subscribe');
   res.setHeader('Cache-Control', 'no-store');
   res.sendFile(path.join(__dirname, 'public', 'login.html'));
 });
@@ -895,9 +910,112 @@ app.get('/login', (req, res) => {
 app.get('/subscribe', (req, res) => {
   const session = cookieSession(req);
   if (!session) return res.redirect('/login');
-  if (isSubscribed(session.user)) return res.redirect('/');
+  if (canUseSite(session.user)) return res.redirect('/');
   res.setHeader('Cache-Control', 'no-store');
   res.sendFile(path.join(__dirname, 'public', 'subscribe.html'));
+});
+
+// ---- Owner page: see all parent accounts and manage plans without paying. ----
+const OWNER_DIR = path.join(__dirname, 'owner');
+
+function ownerOnly(req, res) {
+  const session = cookieSession(req);
+  if (!session) {
+    res.status(401).json({ error: 'Please log in again.' });
+    return null;
+  }
+  if (!isAdmin(session.user)) {
+    res.status(403).json({ error: 'This page is for the site owner.' });
+    return null;
+  }
+  return session;
+}
+
+app.get('/admin', (req, res) => {
+  const session = cookieSession(req);
+  if (!session) return res.redirect('/login');
+  if (!isAdmin(session.user)) {
+    return res.status(403).type('text').send('This page is for the site owner.');
+  }
+  res.setHeader('Cache-Control', 'no-store');
+  res.sendFile(path.join(OWNER_DIR, 'admin.html'));
+});
+
+app.get('/admin.js', (req, res) => {
+  const session = cookieSession(req);
+  if (!session || !isAdmin(session.user)) return res.sendStatus(403);
+  res.setHeader('Cache-Control', 'no-store');
+  res.type('application/javascript').sendFile(path.join(OWNER_DIR, 'admin.js'));
+});
+
+app.get('/api/admin/accounts', (req, res) => {
+  const session = ownerOnly(req, res);
+  if (!session) return;
+  const rows = db
+    .prepare(
+      `SELECT u.id, u.email, u.created_at, u.subscription_active, u.subscription_expires_at,
+              u.subscription_product_id, f.invite_code,
+              (SELECT COUNT(*) FROM drivers d WHERE d.family_id = f.id) AS driver_count
+       FROM users u
+       LEFT JOIN families f ON f.owner_user_id = u.id
+       ORDER BY u.created_at DESC`,
+    )
+    .all();
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({
+    me: session.user.id,
+    accounts: rows.map((row) => ({
+      id: row.id,
+      email: row.email,
+      createdAt: row.created_at,
+      inviteCode: row.invite_code || null,
+      driverCount: Number(row.driver_count) || 0,
+      subscribed: isSubscribed(row),
+      admin: isAdmin(row),
+      freePlan: row.subscription_product_id === 'owner_grant' && isSubscribed(row),
+      expiresAt: row.subscription_expires_at ?? null,
+      productId: row.subscription_product_id ?? null,
+    })),
+  });
+});
+
+app.post('/api/admin/accounts/:id/free', (req, res) => {
+  const session = ownerOnly(req, res);
+  if (!session) return;
+  const user = db.prepare('SELECT * FROM users WHERE id = ?').get(req.params.id);
+  if (!user) return res.status(404).json({ error: 'Account not found.' });
+  const expiresAt = Date.now() + 10 * 365 * 24 * 60 * 60 * 1000;
+  db.prepare(
+    `UPDATE users SET subscription_active = 1, subscription_expires_at = ?, subscription_product_id = 'owner_grant' WHERE id = ?`,
+  ).run(expiresAt, user.id);
+  res.json({ ok: true });
+});
+
+app.post('/api/admin/accounts/:id/revoke', (req, res) => {
+  const session = ownerOnly(req, res);
+  if (!session) return;
+  const user = db.prepare('SELECT * FROM users WHERE id = ?').get(req.params.id);
+  if (!user) return res.status(404).json({ error: 'Account not found.' });
+  if (user.subscription_product_id !== 'owner_grant') {
+    return res.status(400).json({ error: 'This account does not have a free plan from the owner page.' });
+  }
+  db.prepare(
+    'UPDATE users SET subscription_active = 0, subscription_expires_at = NULL, subscription_product_id = NULL WHERE id = ?',
+  ).run(user.id);
+  disconnectParents(user.id);
+  res.json({ ok: true });
+});
+
+app.post('/api/admin/accounts/:id/delete', (req, res) => {
+  const session = ownerOnly(req, res);
+  if (!session) return;
+  if (req.params.id === session.user.id) {
+    return res.status(400).json({ error: 'You cannot delete your own account here.' });
+  }
+  const user = db.prepare('SELECT * FROM users WHERE id = ?').get(req.params.id);
+  if (!user) return res.status(404).json({ error: 'Account not found.' });
+  deleteAccountData(user.id);
+  res.json({ ok: true });
 });
 
 // Public legal pages (opened from the app and linked on the web pages).
@@ -981,7 +1099,7 @@ wss.on('connection', (ws, req) => {
     ws.close(4401, 'login required');
     return;
   }
-  if (!isSubscribed(session.user)) {
+  if (!canUseSite(session.user)) {
     ws.send(JSON.stringify({ type: 'error', code: 'subscription', message: 'A subscription is needed.' }));
     ws.close(4402, 'subscription required');
     return;
@@ -1000,7 +1118,7 @@ wss.on('connection', (ws, req) => {
     }
     if (msg && msg.type === 'setLimit') {
       const user = db.prepare('SELECT * FROM users WHERE id = ?').get(meta.userId);
-      if (!user || !isSubscribed(user)) {
+      if (!user || !canUseSite(user)) {
         ws.close(4402, 'subscription required');
         return;
       }
