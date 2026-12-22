@@ -34,7 +34,7 @@ const MAX_ALERTS = 50;
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const WEB_CODE_TTL_MS = 2 * 60 * 1000;
 const RC_WEBHOOK_SECRET = process.env.REVENUECAT_WEBHOOK_SECRET || '';
-const SUPPORT_EMAIL = (process.env.SUPPORT_EMAIL || 'support@example.com').replace(/[<>&"']/g, '');
+const SUPPORT_EMAIL = (process.env.SUPPORT_EMAIL || 'd.m.mckenzie1987@gmail.com').replace(/[<>&"']/g, '');
 // Owner accounts: they can open the site and the owner page without a paid plan.
 const ADMIN_EMAILS = new Set(
   (process.env.ADMIN_EMAILS || 'd.m.mckenzie1987@gmail.com')
